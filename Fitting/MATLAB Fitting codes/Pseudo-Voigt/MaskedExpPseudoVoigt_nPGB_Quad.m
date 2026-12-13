@@ -8,8 +8,8 @@
 
 % ---- 경로 설정 ----
 addpath('..');
-addpath('E:\20260726\results');
-addpath('E:\20260605_3C\results');
+addpath('G:\operando Hanyang_GIWAXS\260726\results');
+addpath('G:\operando Hanyang_GIWAXS\260605\results');
 % -------------------
 
 %%
@@ -17,7 +17,8 @@ addpath('E:\20260605_3C\results');
 clear
 clc
 
-dataName = "EG_2_1Dplotstack_qz";
+dataName = "PEDOT_3_1Dplotstack_qz";
+paramFile = 'param_movingBounds_PV_PEDOT_3_1Dplotstack_qz_forfit';
 
 fileName = sprintf('%s.csv', dataName);
 data = readmatrix(fileName);
@@ -44,7 +45,7 @@ end
 figure(1);
 plot(q,Ia(:,Na));
 %% q del
-qdel = find(q>0.35 & q<2.5);
+qdel = find(q>0.35 & q<2.4);
 qs = q(qdel);
 Is = Ia(qdel,:);
 
@@ -57,7 +58,7 @@ x = qs;
 y = Is(:,targ);
 
 % parameter 파일 불러오기
-param_movingBounds_PV_EG_2_qz_forfit;
+run(paramFile);
 
 % fittype (배경 전용 0 / 진짜 피크 + pGB들)
 EqnBkg = makePVExpFittype(0);             % 배경만
@@ -92,9 +93,10 @@ legend('raw','exb','gb','pGB','G','Location','best');
 y_max_all = max(Is(Is > 0), [], 'omitnan');
 
 % 파라미터 파일 재확인 (수동 피팅용)
-param_movingBounds_PV_EG_2_qz_forfit;
+run(paramFile);
 
-idx = [1:20:501];
+idx = [1:5:501];
+parameter = zeros(numel(idx), 3 + 4*(nPeak + nPGB));
 j = 0;
 for ii = idx
     j = j+1;
@@ -418,7 +420,7 @@ title(t1, 'Calculated Values (Raw vs Smooth)');
 save parameter.mat parameter idx
 
 % Save total fitted data as .xlsx file
-tmpFN = strcat("fitted_", dataName);
+tmpFN = strcat("fitted_", dataName, "_int5_3best");
 fileName = strcat(tmpFN, ".xlsx");
 
 % 시간축 + 실제 프레임 번호 (Sheet2)
@@ -444,3 +446,39 @@ end
 % 헤더(1행) + 데이터(2행부터) 한 번에 기록
 xlswrite(fileName, header, "Sheet1", "A1");
 xlswrite(fileName, outMat, "Sheet1", "A2");
+
+%%
+% ===== [추가] pG + pGB 전체를 별도 파일로 저장 =====
+tmpFN = strcat("fitted_", dataName, "_int5_3best");
+fileName_all = strcat(tmpFN, "_withPGB.xlsx");
+if isfile(fileName_all), delete(fileName_all); end   % 재실행 시 이전 열이 남아 섞이는 것 방지
+
+% 시간축 + 실제 프레임 번호 (Sheet2) — 원본과 동일
+xlswrite(fileName_all, {'FrameIdx','Time_min'}, "Sheet2", "A1");
+xlswrite(fileName_all, [idx(:), times], "Sheet2", "A2");
+
+% 피크별 [Area Asm I Ism q qsm FWHM FWHMsm] 8열: pG1~pG4 → pGB1~pGB2 순서
+outMat_all = idx(:);
+header_all = {'FrameIdx'};
+for k = 1:nTotalPk
+    if k <= nPeak
+        tag = sprintf('P%d', k);             % 원본 파일과 같은 열 이름
+    else
+        tag = sprintf('PGB%d', k - nPeak);   % 배경 보조 피크
+    end
+    outMat_all = [outMat_all, ...
+        Areaval(:,k),    Asmooth(:,k), ...
+        Ival(:,k),       Ismooth(:,k), ...
+        qval(:,k),       qsmooth(:,k), ...
+        FWHMval(:,k),    FWHMsmooth(:,k)];
+    header_all = [header_all, ...
+        {['Area_' tag], ['Area_sm_' tag], ['I_' tag], ['I_sm_' tag], ...
+         ['q_' tag],    ['q_sm_' tag],    ['FWHM_' tag], ['FWHM_sm_' tag]}];
+end
+
+xlswrite(fileName_all, header_all, "Sheet1", "A1");
+xlswrite(fileName_all, outMat_all, "Sheet1", "A2");
+% ===================================================
+
+%%
+plotFittedXlsx() % 실행 시 plot할 피팅 결과 xlsx 파일 선택할 창 열림

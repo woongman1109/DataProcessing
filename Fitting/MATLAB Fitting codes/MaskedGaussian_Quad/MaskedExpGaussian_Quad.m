@@ -1,5 +1,6 @@
 addpath('..');
-addpath('C:\Users\...\Fitting\MATLAB Fitting codes');
+addpath('D:\DATA_OSL\TWYoon\DataProcessingCodes\Fitting\MATLAB Fitting codes');
+addpath('D:\DATA_OSL\TWYoon\DataProcessingCodes\Fitting\MATLAB Fitting codes\MaskedGaussian_Quad');
 % -------------------
 
 %%
@@ -8,6 +9,7 @@ clear
 clc
 
 dataName = "PEDOT_300mN_1_1Dplotstack";
+paramFile = 'param_movingBounds_PV_PEDOT_3_1Dplotstack_qz_forfit';
 
 fileName = sprintf('%s.csv', dataName);
 data = readmatrix(fileName);
@@ -47,7 +49,7 @@ x = qs;
 y = Is(:,targ);
 
 % parameter 파일 불러오기
-param_PV;
+run(paramFile);
 strip_eta;
 
 % 파라미터 배경 전용 fittype
@@ -80,7 +82,7 @@ plot(x,G); hold off
 y_max_all = max(Is(Is > 0), [], 'omitnan');
 
 % 파라미터 파일 재확인 (수동 피팅용)
-param_PV;
+run(paramFile);
 strip_eta;
 
 frame_start = 1;
