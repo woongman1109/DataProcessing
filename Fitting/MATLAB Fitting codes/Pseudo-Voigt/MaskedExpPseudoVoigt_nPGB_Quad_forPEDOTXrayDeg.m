@@ -17,8 +17,8 @@ addpath('G:\operando Hanyang_GIWAXS\260605\results');
 clear
 clc
 
-dataName = "PEDOT_3_1Dplotstack_qz";
-paramFile = 'param_movingBounds_PV_PEDOT_3_1Dplotstack_qz_forfit';
+dataName = "PEDOT_XrayDegRef_1Dplotstack";
+paramFile = 'param_movingBounds_PV_PEDOTXrayDeg_forfit';
 
 fileName = sprintf('%s.csv', dataName);
 data = readmatrix(fileName);
@@ -93,9 +93,18 @@ legend('raw','exb','gb','pGB','G','Location','best');
 y_max_all = max(Is(Is > 0), [], 'omitnan');
 
 % 파라미터 파일 재확인 (수동 피팅용)
+clear pG_absLB_arr pG_absUB_arr TAIL_W TAIL_CAP TAIL_SMOOTH_N
 run(paramFile);
 
-idx = [1:5:501];
+if ~exist('pG_absLB_arr', 'var'), pG_absLB_arr = -Inf(1, 4*nPeak); end
+if ~exist('pG_absUB_arr', 'var'), pG_absUB_arr =  Inf(1, 4*nPeak); end
+if ~exist('TAIL_W', 'var'),        TAIL_W = [];        end   % [] = 기존 제곱 가중치 그대로
+if ~exist('TAIL_CAP', 'var'),      TAIL_CAP = false;   end
+if ~exist('TAIL_SMOOTH_N', 'var'), TAIL_SMOOTH_N = 9;  end
+
+% ------- Fit interval 설정 ------- %
+idx = 1:5:Na;
+
 parameter = zeros(numel(idx), 3 + 4*(nPeak + nPGB));
 j = 0;
 for ii = idx
@@ -170,6 +179,9 @@ for ii = idx
 
     % 로그 도메인 뒤쪽 꼬리 편향 보정: 큰 값(앞쪽)에 가중치 부여
     w_bkg = power(y_bkg / max(y_bkg),2);
+    if ~isempty(TAIL_W)
+        w_bkg(x_bkg >= ForcedUnmask_tail) = TAIL_W;   % 끝부분은 제곱 가중치 대신 고정 가중치
+    end
 
     try
         FitBkg = fit(x_bkg, y_bkg_log, EqnBkg, ...
@@ -181,6 +193,19 @@ for ii = idx
     catch ME_bkg
         warning('Frame %d StepB(1) failed (%s). Using initial params.', ii, ME_bkg.message);
         pBf = pB; 
+    end
+
+    % ── 끝부분 상한 보정: Step1 배경이 끝부분 smooth 데이터를 넘지 않게 b3를 내림 ──
+    if TAIL_CAP
+        tail = (x >= ForcedUnmask_tail) & ~exclude_idx;
+        if nnz(tail) >= 3
+            y_tail_ref = movmedian(y(tail), min(TAIL_SMOOTH_N, nnz(tail)));   % 끝부분 점들만으로 smooth
+            exb_tail   = expBKG(x(tail), pBf(1), pBf(2), pBf(3));
+            excess     = max(exb_tail - y_tail_ref);
+            if excess > 0
+                pBf(3) = pBf(3) - excess;   % 넘친 최대량만큼 상수항을 내림
+            end
+        end
     end
 
     % =========================================================
@@ -206,6 +231,19 @@ for ii = idx
         end
     end
 
+    % ── ★ pG 절대 경계: movingBounds(및 2-pass) 창을 절대 범위로 잘라냄 ──
+    lbG_arr = max(lbG_arr, pG_absLB_arr);
+    ubG_arr = min(ubG_arr, pG_absUB_arr);
+    bad = lbG_arr > ubG_arr;                  % 창 전체가 절대 범위 밖으로 나간 경우
+    if any(bad)
+        lbG_arr(bad) = min(lbG_arr(bad), pG_absUB_arr(bad));   % 가까운 절대 경계에 고정
+        ubG_arr(bad) = lbG_arr(bad);
+        warning('Frame %d: pG 파라미터 %d개가 절대 경계에 고정됨', ii, nnz(bad));
+    end
+    ig_flat = min(max(reshape(ig_pG.', 1, []), lbG_arr), ubG_arr);   % 초기값도 창 안으로
+    ig_pG   = reshape(ig_flat, 4, []).';
+
+    
     % Step1 이후 생성된 pBf 및 bound 업데이트
     ig_pG_arr = reshape(ig_pG.', 1, []);
     initialparam2 = [pBf, ig_pG_arr, pGB_arr];
@@ -329,6 +367,7 @@ for ii = idx
         'Tag', 'pGtable');
 end
 
+fitSliderViewer(x, Is, idx, parameter, nPeak, nPGB, idx(:).*((exp_time*accum)/60));
 
 %% Value plot (4x nPeak 배치: 행=지표, 열=피크)
 % parameter 열: [b1 b2 b3, a1 m1 w1 e1, a2 m2 w2 e2, ...]
@@ -420,7 +459,7 @@ title(t1, 'Calculated Values (Raw vs Smooth)');
 save parameter.mat parameter idx
 
 % Save total fitted data as .xlsx file
-tmpFN = strcat("fitted_", dataName, "_int5_3best");
+tmpFN = strcat("fitted_", dataName, "_1");
 fileName = strcat(tmpFN, ".xlsx");
 
 % 시간축 + 실제 프레임 번호 (Sheet2)
@@ -449,7 +488,7 @@ xlswrite(fileName, outMat, "Sheet1", "A2");
 
 %%
 % ===== [추가] pG + pGB 전체를 별도 파일로 저장 =====
-tmpFN = strcat("fitted_", dataName, "_int5_3best");
+tmpFN = strcat("fitted_", dataName, "_1");
 fileName_all = strcat(tmpFN, "_withPGB.xlsx");
 if isfile(fileName_all), delete(fileName_all); end   % 재실행 시 이전 열이 남아 섞이는 것 방지
 
@@ -480,5 +519,28 @@ xlswrite(fileName_all, header_all, "Sheet1", "A1");
 xlswrite(fileName_all, outMat_all, "Sheet1", "A2");
 % ===================================================
 
-%%
+% ===== [추가] 뷰어용 시트: 전체 파라미터(Params) + 원 데이터(Raw) =====
+pNames = {'b1', 'b2', 'b3'};
+for k = 1:nTotalPk
+    if k <= nPeak
+        tag = sprintf('P%d', k);
+    else
+        tag = sprintf('PGB%d', k - nPeak);
+    end
+    pNames = [pNames, {['a_' tag], ['m_' tag], ['w_' tag], ['e_' tag]}];
+end
+writecell([{'FrameIdx'}, pNames], fileName_all, 'Sheet', 'Params', 'Range', 'A1');
+writematrix([idx(:), parameter],  fileName_all, 'Sheet', 'Params', 'Range', 'A2');
+
+rawHeader = [{'q'}, arrayfun(@(f) sprintf('F%d', f), idx, 'UniformOutput', false)];
+writecell(rawHeader,              fileName_all, 'Sheet', 'Raw', 'Range', 'A1');
+writematrix([x(:), Is(:, idx)],   fileName_all, 'Sheet', 'Raw', 'Range', 'A2');
+
+%% 지금 결과 슬라이더로 보기
+fitSliderViewer(x, Is, idx, parameter, nPeak, nPGB, idx(:).*((exp_time*accum)/60));
+
+%% 다른 결과 fitted parameters를 바둑판식 plot으로 보기
 plotFittedXlsx() % 실행 시 plot할 피팅 결과 xlsx 파일 선택할 창 열림
+
+%% 다른 결과 슬라이더로 보기
+fitSliderViewerXlsx()
